@@ -259,7 +259,9 @@ const AddLeadPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['sm-leads-paginated'] });
       queryClient.invalidateQueries({ queryKey: ['salestl-leads'] });
       queryClient.invalidateQueries({ queryKey: ['bd-member-leads-paginated'] });
+      queryClient.invalidateQueries({ queryKey: ['bd-member-leads-stats'] });
       queryClient.invalidateQueries({ queryKey: ['bdtl-leads'] });
+      queryClient.invalidateQueries({ queryKey: ['bdtl-leads-master'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-leads'] });
       queryClient.invalidateQueries({ queryKey: ['all-leads-admin'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard-stats'] });

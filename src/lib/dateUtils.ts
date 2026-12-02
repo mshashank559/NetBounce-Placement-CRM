@@ -205,14 +205,14 @@ export const getNextDayString = (dateStr: string): string => {
  * Returns true if the given ISO date string falls inside the current US operational shift (7:30 PM – 4:30 AM IST).
  *
  * @param isoDate - Any ISO 8601 string or Date
+ * @param referenceDate - Optional reference timestamp (defaults to now)
  */
-export const isInCurrentShift = (isoDate: string | Date | null | undefined): boolean => {
+export const isInCurrentShift = (isoDate: string | Date | null | undefined, referenceDate: Date = new Date()): boolean => {
   if (!isoDate) return false;
   const d = new Date(isoDate);
   if (isNaN(d.getTime())) return false;
-  const { start, end, businessDate } = getUSShiftRange();
-  if (d >= start && d <= end) return true;
-  return getBDBusinessDate(d) === businessDate;
+  const { start, end } = getUSShiftRange(referenceDate);
+  return d >= start && d <= end;
 };
 
 export const getBusinessDate = getBDBusinessDate;

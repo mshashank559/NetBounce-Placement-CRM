@@ -601,6 +601,8 @@ const LeadsPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['unassigned-leads'] });
       queryClient.invalidateQueries({ queryKey: ['salestl-leads'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['bd-member-leads-paginated'] });
+      queryClient.invalidateQueries({ queryKey: ['bd-member-leads-stats'] });
       toast.success('Lead updated successfully!');
     },
     onError: (err: Error) => toast.error(err.message),
@@ -905,7 +907,8 @@ const LeadsPage: React.FC = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['leads'] });
-      queryClient.invalidateQueries({ queryKey: ['bd-member-leads'] });
+      queryClient.invalidateQueries({ queryKey: ['bd-member-leads-paginated'] });
+      queryClient.invalidateQueries({ queryKey: ['bd-member-leads-stats'] });
       toast.success('Concern raised and recipient notified');
       setConcernLead(null);
       setConcernText('');

@@ -39,8 +39,11 @@ const BDMemberDashboard: React.FC = () => {
   const [viewMode, setViewMode] = useState<'personal' | 'global'>('personal');
   const [detailsLead, setDetailsLead] = useState<any>(null);
   const [monthFilter, setMonthFilter] = useState(() => {
+    const { month, key: currentYM } = getISTYearAndMonth(new Date());
     const saved = localStorage.getItem('netbounce_crm_month_filter_month_num');
-    return saved || String(getISTYearAndMonth(new Date()).month);
+    const savedYM = localStorage.getItem('netbounce_crm_month_filter_month_num_ym');
+    if (saved && savedYM === currentYM) return saved;
+    return String(month);
   });
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -238,40 +241,65 @@ const BDMemberDashboard: React.FC = () => {
   const { data: statsLeads = [] } = useQuery({
     queryKey: ['bd-member-leads-stats', user?.id, viewMode, monthFilter, dateFrom, dateTo, selectedGenerator],
     queryFn: async () => {
-      let query = supabase
-        .from('leads')
-        .select('created_at, assigned_to, lead_status, lead_source, lead_category, name, email, phone, display_id, unique_id, lead_generated_by');
+      const STEP = 1000;
+      const allRows: Array<{
+        created_at: string;
+        assigned_to: string | null;
+        lead_status: string | null;
+        lead_source: string | null;
+        lead_category: string | null;
+        name: string;
+        email: string;
+        phone: string;
+        display_id: string | null;
+        unique_id: string;
+        lead_generated_by: string | null;
+      }> = [];
 
-      if (viewMode === 'personal') {
-        query = query.eq('lead_generated_by', user!.id);
-      } else if (viewMode === 'global' && selectedGenerator !== 'all') {
-        query = query.eq('lead_generated_by', selectedGenerator);
+      for (let from = 0; ; from += STEP) {
+        let query = supabase
+          .from('leads')
+          .select('created_at, assigned_to, lead_status, lead_source, lead_category, name, email, phone, display_id, unique_id, lead_generated_by');
+
+        if (viewMode === 'personal') {
+          query = query.eq('lead_generated_by', user!.id);
+        } else if (viewMode === 'global' && selectedGenerator !== 'all') {
+          query = query.eq('lead_generated_by', selectedGenerator);
+        }
+
+        // Apply month filter
+        if (monthFilter !== 'all') {
+          const year = getISTYearAndMonth(new Date()).year;
+          const monthNum = parseInt(monthFilter);
+          const startDate = `${year}-${String(monthNum).padStart(2, '0')}-01T04:30:00+05:30`;
+          const lastDay = new Date(year, monthNum, 0).getDate();
+          const endDate = `${getNextDayString(`${year}-${String(monthNum).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`)}T04:30:00+05:30`;
+          query = query.gte('created_at', startDate).lte('created_at', endDate);
+        }
+
+        // Apply date range filters
+        if (dateFrom) {
+          query = query.gte('created_at', `${dateFrom}T04:30:00+05:30`);
+        }
+        if (dateTo) {
+          query = query.lte('created_at', `${getNextDayString(dateTo)}T04:30:00+05:30`);
+        }
+
+        const { data, error } = await query
+          .order('created_at', { ascending: false })
+          .range(from, from + STEP - 1);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+
+        allRows.push(...data);
+        if (data.length < STEP) break;
       }
 
-      // Apply month filter
-      if (monthFilter !== 'all') {
-        const year = getISTYearAndMonth(new Date()).year;
-        const monthNum = parseInt(monthFilter);
-        const startDate = `${year}-${String(monthNum).padStart(2, '0')}-01T04:30:00+05:30`;
-        const lastDay = new Date(year, monthNum, 0).getDate();
-        const endDate = `${getNextDayString(`${year}-${String(monthNum).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`)}T04:30:00+05:30`;
-        query = query.gte('created_at', startDate).lte('created_at', endDate);
-      }
-
-      // Apply date range filters
-      if (dateFrom) {
-        query = query.gte('created_at', `${dateFrom}T04:30:00+05:30`);
-      }
-      if (dateTo) {
-        query = query.lte('created_at', `${getNextDayString(dateTo)}T04:30:00+05:30`);
-      }
-
-      const { data, error } = await query;
-      if (error) throw error;
-      return data || [];
+      return allRows;
     },
     enabled: !!user,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 30 * 1000,
+    refetchOnMount: 'always',
     gcTime: 10 * 60 * 1000,
   });
 
@@ -465,7 +493,8 @@ const BDMemberDashboard: React.FC = () => {
     },
     onSuccess: () => {
       toast.success('DNR follow-up marked as done!');
-      queryClient.invalidateQueries({ queryKey: ['bd-member-leads'] });
+      queryClient.invalidateQueries({ queryKey: ['bd-member-leads-paginated'] });
+      queryClient.invalidateQueries({ queryKey: ['bd-member-leads-stats'] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -510,7 +539,14 @@ const BDMemberDashboard: React.FC = () => {
             onChange={setNameSearch}
             className="w-56"
           />
-          <Select value={monthFilter} onValueChange={(v) => { setMonthFilter(v); localStorage.setItem('netbounce_crm_month_filter_month_num', v); }}>
+          <Select
+            value={monthFilter}
+            onValueChange={(v) => {
+              setMonthFilter(v);
+              localStorage.setItem('netbounce_crm_month_filter_month_num', v);
+              localStorage.setItem('netbounce_crm_month_filter_month_num_ym', getISTYearAndMonth(new Date()).key);
+            }}
+          >
             <SelectTrigger className="w-28"><SelectValue placeholder="Month" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All</SelectItem>
