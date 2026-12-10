@@ -20,6 +20,7 @@ import CallActivityDialog from '@/components/CallActivityDialog';
 import ClosureDialog from '@/components/ClosureDialog';
 import AccountantCommentDialog from '@/components/AccountantCommentDialog';
 import { getWorkingDaysDifference, getISTYearAndMonth, getISTDateString, formatToISTDateString, isInCurrentShift, getShiftStart, getBDBusinessDate, getUSShiftRange } from '@/lib/dateUtils';
+import { ESSENTIAL_LEAD_COLUMNS, getCachedGlobalLeadsPage, saveGlobalLeadsSnapshot } from '@/lib/leads';
 import { useDeferredRender } from '@/hooks/useDeferredRender';
 import { DebouncedSearchInput } from '@/components/ui/DebouncedSearchInput';
 
@@ -293,13 +294,69 @@ const SalesMemberDashboard: React.FC = () => {
   });
 
   // ── My assigned leads (paginated) ──
+  const SM_LEAD_FIELDS = `${ESSENTIAL_LEAD_COLUMNS}, comment, referee_name, resume_url`;
+
+  const isUnfilteredSmGlobal =
+    viewMode === 'global' &&
+    page === 1 &&
+    !nameSearch.trim() &&
+    statusFilter === 'all' &&
+    !dateFrom &&
+    !dateTo &&
+    globalSalesTLFilter === 'all' &&
+    globalSalesMemberFilter === 'all' &&
+    selectedGenerator === 'all';
+
+  useEffect(() => {
+    if (!user || viewMode === 'global') return;
+    queryClient.prefetchQuery({
+      queryKey: ['sm-leads-paginated', user.id, 'global', 1, monthFilter, dateFrom, dateTo, '', 'all', 'all', 'all', 'all', null],
+      queryFn: async () => {
+        let query = supabase
+          .from('leads')
+          .select(SM_LEAD_FIELDS, { count: 'estimated' })
+          .not('assigned_to', 'is', null);
+
+        if (monthFilter !== 'all') {
+          const year = getISTYearAndMonth(new Date()).year;
+          const monthNum = parseInt(monthFilter);
+          const startDate = `${year}-${String(monthNum).padStart(2, '0')}-01T00:00:00+05:30`;
+          const lastDay = new Date(year, monthNum, 0).getDate();
+          const endDate = `${year}-${String(monthNum).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}T23:59:59+05:30`;
+          query = query.gte('created_at', startDate).lte('created_at', endDate);
+        }
+
+        const { data, count, error } = await query
+          .order('created_at', { ascending: false })
+          .order('unique_id', { ascending: false })
+          .range(0, PAGE_SIZE - 1);
+
+        if (error) throw error;
+        const result = { leads: data || [], totalCount: count || 0 };
+        saveGlobalLeadsSnapshot(`sm_${monthFilter}`, result.leads, result.totalCount);
+        return result;
+      },
+      staleTime: 3 * 60 * 1000,
+    });
+  }, [user, viewMode, monthFilter, dateFrom, dateTo, queryClient, PAGE_SIZE, SM_LEAD_FIELDS]);
+
   const { data: leadsResponse, isLoading } = useQuery({
-    queryKey: ['sm-leads-paginated', user?.id, viewMode, page, monthFilter, dateFrom, dateTo, nameSearch, statusFilter, globalSalesTLFilter, globalSalesMemberFilter, selectedGenerator, teamUserIds],
+    queryKey: ['sm-leads-paginated', user?.id, viewMode, page, monthFilter, dateFrom, dateTo, nameSearch, statusFilter, globalSalesTLFilter, globalSalesMemberFilter, selectedGenerator, viewMode === 'global' ? null : teamUserIds],
     queryFn: async () => {
       const isSearching = !!nameSearch.trim();
-      let query = isSearching 
-        ? supabase.from('leads').select('*')
-        : supabase.from('leads').select('*', { count: 'exact' });
+      const isUnfilteredGlobal =
+        viewMode === 'global' &&
+        !isSearching &&
+        statusFilter === 'all' &&
+        !dateFrom &&
+        !dateTo &&
+        globalSalesTLFilter === 'all' &&
+        globalSalesMemberFilter === 'all' &&
+        selectedGenerator === 'all';
+      const selectCols = viewMode === 'global' ? SM_LEAD_FIELDS : '*';
+      let query = isSearching
+        ? supabase.from('leads').select(selectCols)
+        : supabase.from('leads').select(selectCols, { count: isUnfilteredGlobal ? 'estimated' : 'exact' });
 
       if (viewMode === 'personal') {
         query = query.eq('assigned_to', user!.id);
@@ -412,12 +469,18 @@ const SalesMemberDashboard: React.FC = () => {
         .range(from, to);
 
       if (error) throw error;
-      return {
+      const result = {
         leads: data || [],
         totalCount: count || 0,
       };
+      if (page === 1 && viewMode === 'global' && !nameSearch.trim() && statusFilter === 'all' && !dateFrom && !dateTo && globalSalesTLFilter === 'all' && globalSalesMemberFilter === 'all' && selectedGenerator === 'all') {
+        saveGlobalLeadsSnapshot(`sm_${monthFilter}`, result.leads, result.totalCount);
+      }
+      return result;
     },
     enabled: !!user,
+    initialData: isUnfilteredSmGlobal ? getCachedGlobalLeadsPage(`sm_${monthFilter}`) : undefined,
+    initialDataUpdatedAt: 0,
     placeholderData: (previousData) => previousData,
     staleTime: 3 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
@@ -516,7 +579,7 @@ const SalesMemberDashboard: React.FC = () => {
       if (error) throw error;
       return data || [];
     },
-    enabled: !!user,
+    enabled: !!user && viewMode !== 'global',
   });
 
   // ── My call logs ──

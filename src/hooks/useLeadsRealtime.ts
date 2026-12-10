@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { invalidateLeadsCache } from '@/lib/leads';
 
 /**
  * useLeadsRealtime
@@ -23,16 +24,24 @@ export const useLeadsRealtime = () => {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'leads' },
         () => {
-          // Invalidate all lead caches — triggers a background refetch
+          // Clear in-memory + snapshot caches and trigger background refetch
+          invalidateLeadsCache();
           queryClient.invalidateQueries({ queryKey: ['leads'] });
           queryClient.invalidateQueries({ queryKey: ['all-leads-admin'] });
+          queryClient.invalidateQueries({ queryKey: ['all-leads-pa'] });
           queryClient.invalidateQueries({ queryKey: ['admin-dashboard-stats'] });
           queryClient.invalidateQueries({ queryKey: ['dashboard-leads'] });
           queryClient.invalidateQueries({ queryKey: ['bd-member-leads-paginated'] });
           queryClient.invalidateQueries({ queryKey: ['bd-member-leads-stats'] });
           queryClient.invalidateQueries({ queryKey: ['bdtl-leads-master'] });
+          queryClient.invalidateQueries({ queryKey: ['salestl-leads'] });
+          queryClient.invalidateQueries({ queryKey: ['sm-leads-paginated'] });
           queryClient.invalidateQueries({ queryKey: ['all-leads-accountant'] });
           queryClient.invalidateQueries({ queryKey: ['account-closures'] });
+          queryClient.invalidateQueries({ queryKey: ['admin-global-instant'] });
+          queryClient.invalidateQueries({ queryKey: ['pa-global-instant'] });
+          queryClient.invalidateQueries({ queryKey: ['bd-global-instant'] });
+          queryClient.invalidateQueries({ queryKey: ['salestl-global-instant'] });
         }
       )
       .subscribe();

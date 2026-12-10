@@ -4,6 +4,7 @@ import type { User } from '@supabase/supabase-js';
 
 import { isWeekendLockdownActive, isRoleRestrictedOnWeekend, WEEKEND_LOCK_MESSAGE } from '@/lib/weekendLock';
 import { recordAuthActivity, getDashboardNameByRole } from '@/lib/auditLogger';
+import { invalidateLeadsCache } from '@/lib/leads';
 
 // Key used to pass the forced-logout message to AuthPage via sessionStorage
 export const FORCED_LOGOUT_KEY = 'nb_forced_logout_msg';
@@ -397,6 +398,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await logLogout();
     stopForcedLogoutPolling();
     setSignInTime(null);
+    invalidateLeadsCache();
     await supabase.auth.signOut();
   };
 

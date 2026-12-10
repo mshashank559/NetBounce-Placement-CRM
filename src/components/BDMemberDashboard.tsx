@@ -15,7 +15,7 @@ import { motion } from 'framer-motion';
 import { Users, Plus, CheckCircle, UserPlus, AlertTriangle, CheckCircle2, Clock, Eye } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import LeadDetailDialog from './LeadDetailDialog';
-import { normalizeSource } from '@/lib/leads';
+import { normalizeSource, getCachedGlobalLeadsPage, saveGlobalLeadsSnapshot } from '@/lib/leads';
 import { getISTYearAndMonth, getISTDateString, formatToISTDateString, isInCurrentShift, getBDBusinessDate, getNextDayString } from '@/lib/dateUtils';
 import { useDeferredRender } from '@/hooks/useDeferredRender';
 import { DebouncedSearchInput } from '@/components/ui/DebouncedSearchInput';
@@ -65,13 +65,22 @@ const BDMemberDashboard: React.FC = () => {
 
   const LEAD_FIELDS = 'unique_id, display_id, name, email, phone, linkedin_url, university, technology, lead_source, lead_category, lead_status, assigned_to, created_at, updated_at, lead_generated_by, generated_by_name, concern, dnr_followup_done, dnr_followup_done_at, dnr_followup_done_by, visa_status, time_for_call, timezone, lead_type, referee_name, resume_url, comment';
 
+  const isUnfilteredBdGlobal =
+    viewMode === 'global' &&
+    page === 1 &&
+    !nameSearch.trim() &&
+    !dateFrom &&
+    !dateTo &&
+    selectedGenerator === 'all';
+
   // ── Prefetch Global View in background for instant 0ms tab switching ──
   useEffect(() => {
     if (user && viewMode === 'personal') {
       queryClient.prefetchQuery({
         queryKey: ['bd-member-leads-paginated', user.id, 'global', 1, monthFilter, dateFrom, dateTo, '', 'all'],
         queryFn: async () => {
-          let query = supabase.from('leads').select(LEAD_FIELDS, { count: 'exact' });
+          const isUnfiltered = !dateFrom && !dateTo;
+          let query = supabase.from('leads').select(LEAD_FIELDS, { count: isUnfiltered ? 'estimated' : 'exact' });
           if (monthFilter !== 'all') {
             const year = getISTYearAndMonth(new Date()).year;
             const monthNum = parseInt(monthFilter);
@@ -84,7 +93,11 @@ const BDMemberDashboard: React.FC = () => {
             .order('created_at', { ascending: false })
             .range(0, PAGE_SIZE - 1);
           if (error) throw error;
-          return { leads: data || [], totalCount: count || 0 };
+          const result = { leads: data || [], totalCount: count || 0 };
+          if (isUnfiltered) {
+            saveGlobalLeadsSnapshot(`bd_${monthFilter}`, result.leads, result.totalCount);
+          }
+          return result;
         },
         staleTime: 5 * 60 * 1000,
       });
@@ -96,9 +109,15 @@ const BDMemberDashboard: React.FC = () => {
     queryKey: ['bd-member-leads-paginated', user?.id, viewMode, page, monthFilter, dateFrom, dateTo, nameSearch, selectedGenerator],
     queryFn: async () => {
       const isSearching = !!nameSearch.trim();
+      const isUnfilteredGlobal =
+        viewMode === 'global' &&
+        !isSearching &&
+        !dateFrom &&
+        !dateTo &&
+        selectedGenerator === 'all';
       let query = isSearching
         ? supabase.from('leads').select(LEAD_FIELDS)
-        : supabase.from('leads').select(LEAD_FIELDS, { count: 'exact' });
+        : supabase.from('leads').select(LEAD_FIELDS, { count: isUnfilteredGlobal ? 'estimated' : 'exact' });
 
       if (viewMode === 'personal') {
         query = query.eq('lead_generated_by', user!.id);
@@ -202,12 +221,18 @@ const BDMemberDashboard: React.FC = () => {
         .range(from, to);
 
       if (error) throw error;
-      return {
+      const result = {
         leads: data || [],
         totalCount: count || 0,
       };
+      if (isUnfilteredGlobal && page === 1) {
+        saveGlobalLeadsSnapshot(`bd_${monthFilter}`, result.leads, result.totalCount);
+      }
+      return result;
     },
     enabled: !!user,
+    initialData: isUnfilteredBdGlobal ? getCachedGlobalLeadsPage(`bd_${monthFilter}`) : undefined,
+    initialDataUpdatedAt: 0,
     placeholderData: (previousData) => previousData,
     staleTime: 3 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
@@ -297,7 +322,7 @@ const BDMemberDashboard: React.FC = () => {
 
       return allRows;
     },
-    enabled: !!user,
+    enabled: !!user && viewMode !== 'global',
     staleTime: 30 * 1000,
     refetchOnMount: 'always',
     gcTime: 10 * 60 * 1000,

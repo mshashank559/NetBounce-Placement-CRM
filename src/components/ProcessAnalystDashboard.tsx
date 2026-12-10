@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { fetchAllLeads } from '@/lib/leads';
+import { fetchAllLeads, fetchGlobalLeadsPage, getCachedGlobalLeadsPage } from '@/lib/leads';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { 
@@ -175,6 +175,41 @@ const ProcessAnalystDashboard: React.FC = () => {
     queryKey: ['all-leads-pa'],
     queryFn: fetchAllLeads,
     staleTime: 60000, // 1 minute staleTime
+  });
+
+  // ── Instant System Leads View (50-row fast path while full array hydrates) ──
+  const isUnfilteredPaGlobal =
+    leadsPage === 1 &&
+    globalSalesTLFilter === 'all' &&
+    globalSalesMemberFilter === 'all';
+
+  React.useEffect(() => {
+    queryClient.prefetchQuery({
+      queryKey: ['pa-global-instant', 1, PAGE_SIZE, 'all', 'all'],
+      queryFn: () =>
+        fetchGlobalLeadsPage({
+          page: 1,
+          pageSize: PAGE_SIZE,
+          cacheScope: 'all',
+        }),
+      staleTime: 60000,
+    });
+  }, [queryClient, PAGE_SIZE]);
+
+  const { data: instantPaGlobal } = useQuery({
+    queryKey: ['pa-global-instant', leadsPage, PAGE_SIZE, globalSalesTLFilter, globalSalesMemberFilter],
+    queryFn: () =>
+      fetchGlobalLeadsPage({
+        page: leadsPage,
+        pageSize: PAGE_SIZE,
+        teamLeadId: globalSalesTLFilter,
+        assignedTo: globalSalesMemberFilter,
+        cacheScope: 'all',
+      }),
+    enabled: activeTab === 'leads' && !leads,
+    initialData: isUnfilteredPaGlobal ? getCachedGlobalLeadsPage('all') : undefined,
+    initialDataUpdatedAt: 0,
+    staleTime: 60000,
   });
 
   const { data: profiles } = useQuery({
@@ -469,6 +504,13 @@ const ProcessAnalystDashboard: React.FC = () => {
     });
   }, [leads, globalSalesTLFilter, globalSalesMemberFilter]);
 
+  const isUsingInstantPaGlobal = activeTab === 'leads' && !leads && !!instantPaGlobal;
+  const paGlobalTotalCount = isUsingInstantPaGlobal ? instantPaGlobal.totalCount : paGlobalLeads.length;
+  const paGlobalPageRows = useMemo(() => {
+    if (isUsingInstantPaGlobal) return instantPaGlobal.leads;
+    return paGlobalLeads.slice((leadsPage - 1) * PAGE_SIZE, leadsPage * PAGE_SIZE);
+  }, [isUsingInstantPaGlobal, instantPaGlobal, paGlobalLeads, leadsPage, PAGE_SIZE]);
+
   const [expandedTeam, setExpandedTeam] = useState<string | null>(null);
 
   const getStatusBadge = (status: string) => {
@@ -562,7 +604,7 @@ const ProcessAnalystDashboard: React.FC = () => {
                     <CardTitle className="text-xl font-display">System Leads View (Read-Only)</CardTitle>
                     <p className="text-xs text-muted-foreground mt-0.5">Full visibility without modification access</p>
                   </div>
-                  <Badge className="nb-gradient border-none">{paGlobalLeads.length} Records</Badge>
+                  <Badge className="nb-gradient border-none">{paGlobalTotalCount} Records</Badge>
                 </div>
                 {/* Filter Row */}
                 <div className="flex flex-wrap items-center gap-3">
@@ -610,12 +652,12 @@ const ProcessAnalystDashboard: React.FC = () => {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {paGlobalLeads.length === 0 ? (
+                        {paGlobalPageRows.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={6} className="text-center py-10 text-muted-foreground text-sm">No leads found</TableCell>
                           </TableRow>
                         ) : (
-                          paGlobalLeads.slice((leadsPage - 1) * 50, leadsPage * 50).map((lead, idx) => (
+                          paGlobalPageRows.map((lead, idx) => (
                             <TableRow key={lead.unique_id}>
                               <TableCell className="text-xs text-muted-foreground font-medium w-10">
                                 {(leadsPage - 1) * 50 + idx + 1}
@@ -646,10 +688,10 @@ const ProcessAnalystDashboard: React.FC = () => {
                   <ViewSkeleton />
                 )}
               </CardContent>
-              {renderDeferred && paGlobalLeads.length > 0 && (
+              {renderDeferred && paGlobalTotalCount > 0 && (
                 <div className="flex justify-between items-center p-4 border-t border-border flex-wrap gap-2 bg-accent/5">
                   <span className="text-xs text-muted-foreground">
-                    Showing {Math.min(paGlobalLeads.length, (leadsPage - 1) * 50 + 1)} to {Math.min(paGlobalLeads.length, leadsPage * 50)} of {paGlobalLeads.length} leads
+                    Showing {Math.min(paGlobalTotalCount, (leadsPage - 1) * 50 + 1)} to {Math.min(paGlobalTotalCount, leadsPage * 50)} of {paGlobalTotalCount} leads
                   </span>
                   <div className="flex items-center gap-2">
                     <Button
@@ -661,12 +703,12 @@ const ProcessAnalystDashboard: React.FC = () => {
                       Previous
                     </Button>
                     <span className="text-xs font-medium">
-                      Page {leadsPage} of {Math.ceil(paGlobalLeads.length / 50) || 1}
+                      Page {leadsPage} of {Math.ceil(paGlobalTotalCount / 50) || 1}
                     </span>
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={leadsPage * 50 >= paGlobalLeads.length}
+                      disabled={leadsPage * 50 >= paGlobalTotalCount}
                       onClick={() => setLeadsPage(p => p + 1)}
                     >
                       Next

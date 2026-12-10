@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { fetchAllLeads, invalidateLeadsCache } from '@/lib/leads';
+import { fetchAllLeads, fetchGlobalLeadsPage, getCachedGlobalLeadsPage, invalidateLeadsCache } from '@/lib/leads';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectSeparator } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
@@ -115,7 +115,7 @@ const SalesTLDashboard: React.FC = () => {
   }, [viewMode, monthFilter, dateFrom, dateTo, nameSearch, statusFilter, globalMemberFilter, globalLeadGenFilter]);
 
   // ── Fetch all team leads (assigned to me or my team) ──
-  const { data: leads = [] } = useQuery({
+  const { data: leadsData } = useQuery({
     queryKey: ['salestl-leads', user?.id, role, viewMode],
     queryFn: async () => {
       if (role === 'SALES_TL' && viewMode !== 'global') {
@@ -157,6 +157,75 @@ const SalesTLDashboard: React.FC = () => {
       }
     },
     enabled: !!user && !!role,
+  });
+
+  const leads = leadsData || [];
+
+  // ── Instant Global View & background prefetch on mount ──
+  const isUnfilteredStlGlobal =
+    leadsPage === 1 &&
+    !nameSearch.trim() &&
+    !dateFrom &&
+    !dateTo &&
+    monthFilter === 'all' &&
+    statusFilter === 'all' &&
+    globalMemberFilter === 'all' &&
+    globalLeadGenFilter === 'all';
+
+  React.useEffect(() => {
+    if (!user || !role) return;
+    queryClient.prefetchQuery({
+      queryKey: ['salestl-global-instant', 1, PAGE_SIZE, '', '', '', monthFilter, 'all', 'all', 'all'],
+      queryFn: () =>
+        fetchGlobalLeadsPage({
+          page: 1,
+          pageSize: PAGE_SIZE,
+          month: monthFilter,
+          requireAssigned: true,
+          cacheScope: monthFilter === 'all' ? 'assigned' : undefined,
+        }),
+      staleTime: 60000,
+    });
+    if (role === 'SALES_TL' && viewMode !== 'global') {
+      queryClient.prefetchQuery({
+        queryKey: ['salestl-leads', user.id, role, 'global'],
+        queryFn: () => fetchAllLeads(),
+        staleTime: 60000,
+      });
+    }
+  }, [user, role, viewMode, monthFilter, PAGE_SIZE, queryClient]);
+
+  const { data: instantStlGlobal } = useQuery({
+    queryKey: [
+      'salestl-global-instant',
+      leadsPage,
+      PAGE_SIZE,
+      nameSearch,
+      dateFrom,
+      dateTo,
+      monthFilter,
+      statusFilter,
+      globalMemberFilter,
+      globalLeadGenFilter,
+    ],
+    queryFn: () =>
+      fetchGlobalLeadsPage({
+        page: leadsPage,
+        pageSize: PAGE_SIZE,
+        search: nameSearch,
+        dateFrom,
+        dateTo,
+        month: monthFilter,
+        statusFilter,
+        assignedTo: globalMemberFilter,
+        generatedBy: globalLeadGenFilter,
+        requireAssigned: true,
+        cacheScope: monthFilter === 'all' ? 'assigned' : undefined,
+      }),
+    enabled: viewMode === 'global' && !leadsData,
+    initialData: isUnfilteredStlGlobal ? getCachedGlobalLeadsPage('assigned') : undefined,
+    initialDataUpdatedAt: 0,
+    staleTime: 60000,
   });
 
   // ── Sales team members ──
@@ -346,6 +415,13 @@ const SalesTLDashboard: React.FC = () => {
       if (timeB !== timeA) return timeB - timeA;
       return String(b.unique_id || '').localeCompare(String(a.unique_id || ''));
     });
+
+  const isUsingInstantStlGlobal = viewMode === 'global' && !leadsData && !!instantStlGlobal;
+  const stlTotalCount = isUsingInstantStlGlobal ? instantStlGlobal.totalCount : filteredLeads.length;
+  const stlPageRows = useMemo(() => {
+    if (isUsingInstantStlGlobal) return instantStlGlobal.leads;
+    return filteredLeads.slice((leadsPage - 1) * PAGE_SIZE, leadsPage * PAGE_SIZE);
+  }, [isUsingInstantStlGlobal, instantStlGlobal, filteredLeads, leadsPage, PAGE_SIZE]);
 
   // ── KPIs ──
   const { businessDate: today, start: shiftStart, end: shiftEnd } = getUSShiftRange();
@@ -1239,14 +1315,14 @@ const SalesTLDashboard: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {filteredLeads.length === 0 ? (
+                {stlPageRows.length === 0 ? (
                   <tr>
                     <td colSpan={viewMode === 'global' ? 15 : 14} className="text-center py-8 text-muted-foreground">
                       No leads found.
                     </td>
                   </tr>
                 ) : (
-                  filteredLeads.slice((leadsPage - 1) * 50, leadsPage * 50).map((lead, idx) => {
+                  stlPageRows.map((lead, idx) => {
                     const closure = closureData.find(c => c.lead_id === lead.unique_id);
                     const hoursSince = (Date.now() - new Date(lead.updated_at).getTime()) / 3600000;
                     const isStale = hoursSince > 48 && !['Closed','Non Interested'].includes(lead.lead_status || '');
@@ -1362,10 +1438,10 @@ const SalesTLDashboard: React.FC = () => {
             </table>
           </div>
         </CardContent>
-        {filteredLeads.length > 0 && (
+        {stlTotalCount > 0 && (
           <div className="flex justify-between items-center p-4 border-t border-border flex-wrap gap-2 bg-accent/5">
             <span className="text-xs text-muted-foreground">
-              Showing {Math.min(filteredLeads.length, (leadsPage - 1) * 50 + 1)} to {Math.min(filteredLeads.length, leadsPage * 50)} of {filteredLeads.length} leads
+              Showing {Math.min(stlTotalCount, (leadsPage - 1) * 50 + 1)} to {Math.min(stlTotalCount, leadsPage * 50)} of {stlTotalCount} leads
             </span>
             <div className="flex items-center gap-2">
               <Button
@@ -1377,12 +1453,12 @@ const SalesTLDashboard: React.FC = () => {
                 Previous
               </Button>
               <span className="text-xs font-medium">
-                Page {leadsPage} of {Math.ceil(filteredLeads.length / 50) || 1}
+                Page {leadsPage} of {Math.ceil(stlTotalCount / 50) || 1}
               </span>
               <Button
                 size="sm"
                 variant="outline"
-                disabled={leadsPage * 50 >= filteredLeads.length}
+                disabled={leadsPage * 50 >= stlTotalCount}
                 onClick={() => setLeadsPage(p => p + 1)}
               >
                 Next

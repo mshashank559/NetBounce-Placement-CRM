@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/contexts/AuthContext';
+import { fetchGlobalLeadsPage, getCachedGlobalLeadsPage, saveGlobalLeadsSnapshot } from '@/lib/leads';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useLocation } from 'react-router-dom';
@@ -219,6 +220,37 @@ export default function AccountantDashboard() {
     staleTime: 60 * 1000,
   });
 
+  // Prefetch Accountant Global View (50 rows) on mount for instant 0ms switching
+  const isUnfilteredAcctGlobal =
+    isGlobalView &&
+    leadsPage === 1 &&
+    !leadsSearch.trim() &&
+    leadsTypeFilter === 'all' &&
+    leadsStatusFilter === 'all' &&
+    !startDateFilter &&
+    !endDateFilter &&
+    selectedSalesFilter === 'all' &&
+    selectedBdFilter === 'all';
+
+  React.useEffect(() => {
+    if (isGlobalView) return;
+    queryClient.prefetchQuery({
+      queryKey: ['all-leads-accountant', true, 1, '', 'all', 'all', '', '', 'all', 'all', null],
+      queryFn: () =>
+        fetchGlobalLeadsPage({
+          page: 1,
+          pageSize: 50,
+          cacheScope: 'acct_global',
+          selectColumns: `
+            unique_id, display_id, name, email, phone, technology, lead_status, created_at,
+            lead_generated_by, assigned_to, team_lead_id, comment, linkedin_url, resume_url,
+            university, visa_status, lead_source, lead_category
+          `,
+        }),
+      staleTime: 60 * 1000,
+    });
+  }, [isGlobalView, queryClient]);
+
   // Fetch leads for Leads View (Server-side paginated & targeted columns, 50 per page)
   const { data: leadsData, isLoading: isAllLeadsLoading, refetch: refetchAllLeads } = useQuery({
     queryKey: [
@@ -232,8 +264,10 @@ export default function AccountantDashboard() {
       endDateFilter,
       selectedSalesFilter,
       selectedBdFilter,
-      closures?.length,
+      isGlobalView ? null : closures?.length,
     ],
+    initialData: isUnfilteredAcctGlobal ? getCachedGlobalLeadsPage('acct_global') : undefined,
+    initialDataUpdatedAt: 0,
     queryFn: async () => {
       let query = supabase
         .from('leads')
@@ -364,10 +398,14 @@ export default function AccountantDashboard() {
         .range(from, to);
 
       if (error) throw error;
-      return {
+      const result = {
         leads: data || [],
         totalCount: count || 0,
       };
+      if (isUnfilteredAcctGlobal) {
+        saveGlobalLeadsSnapshot('acct_global', result.leads, result.totalCount);
+      }
+      return result;
     },
     placeholderData: (previousData) => previousData,
     staleTime: 30 * 1000,

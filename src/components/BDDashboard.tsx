@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { fetchAllLeads, normalizeSource } from '@/lib/leads';
+import { fetchAllLeads, fetchGlobalLeadsPage, getCachedGlobalLeadsPage, normalizeSource } from '@/lib/leads';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
@@ -53,6 +53,65 @@ const BDDashboard: React.FC = () => {
   const { data: leads, isLoading } = useQuery<any[]>({
     queryKey: ['bdtl-leads-master'],
     queryFn: () => fetchAllLeads(),
+  });
+
+  // ── Instant Global View (50-row fast path while full array hydrates) ──
+  const isUnfilteredBdGlobal =
+    leadsPage === 1 &&
+    !nameSearch.trim() &&
+    !dateFrom &&
+    !dateTo &&
+    monthFilter === 'all' &&
+    statusFilter === 'all' &&
+    globalSalesMemberFilter === 'all' &&
+    globalLeadGenFilter === 'all';
+
+  React.useEffect(() => {
+    queryClient.prefetchQuery({
+      queryKey: ['bd-global-instant', 1, PAGE_SIZE, '', '', '', monthFilter, 'all', 'all', 'all'],
+      queryFn: () =>
+        fetchGlobalLeadsPage({
+          page: 1,
+          pageSize: PAGE_SIZE,
+          month: monthFilter,
+          useBDBusinessBoundary: true,
+          cacheScope: monthFilter === 'all' ? 'all' : undefined,
+        }),
+      staleTime: 60000,
+    });
+  }, [queryClient, PAGE_SIZE, monthFilter]);
+
+  const { data: instantBdGlobal } = useQuery({
+    queryKey: [
+      'bd-global-instant',
+      leadsPage,
+      PAGE_SIZE,
+      nameSearch,
+      dateFrom,
+      dateTo,
+      monthFilter,
+      statusFilter,
+      globalSalesMemberFilter,
+      globalLeadGenFilter,
+    ],
+    queryFn: () =>
+      fetchGlobalLeadsPage({
+        page: leadsPage,
+        pageSize: PAGE_SIZE,
+        search: nameSearch,
+        dateFrom,
+        dateTo,
+        month: monthFilter,
+        useBDBusinessBoundary: true,
+        statusFilter,
+        assignedTo: globalSalesMemberFilter,
+        generatedBy: globalLeadGenFilter,
+        cacheScope: monthFilter === 'all' ? 'all' : undefined,
+      }),
+    enabled: viewMode === 'global' && !leads,
+    initialData: isUnfilteredBdGlobal ? getCachedGlobalLeadsPage('all') : undefined,
+    initialDataUpdatedAt: 0,
+    staleTime: 60000,
   });
 
   const { data: profiles } = useQuery({
@@ -191,6 +250,13 @@ const BDDashboard: React.FC = () => {
     }
     return filteredLeads;
   }, [filteredLeads, queueTab, viewMode]);
+
+  const isUsingInstantBdGlobal = viewMode === 'global' && !leads && !!instantBdGlobal;
+  const bdTotalCount = isUsingInstantBdGlobal ? instantBdGlobal.totalCount : displayedLeads.length;
+  const bdPageRows = useMemo(() => {
+    if (isUsingInstantBdGlobal) return instantBdGlobal.leads;
+    return displayedLeads.slice((leadsPage - 1) * PAGE_SIZE, leadsPage * PAGE_SIZE);
+  }, [isUsingInstantBdGlobal, instantBdGlobal, displayedLeads, leadsPage, PAGE_SIZE]);
 
   // ── Team Performance Overview (Section 2) ────────────────
   const teamMetrics = useMemo(() => {
@@ -627,14 +693,14 @@ const BDDashboard: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {displayedLeads.length === 0 ? (
+                {bdPageRows.length === 0 ? (
                   <tr>
                     <td colSpan={14} className="text-center py-8 text-muted-foreground">
                       No leads in this queue.
                     </td>
                   </tr>
                 ) : (
-                  displayedLeads.slice((leadsPage - 1) * 50, leadsPage * 50).map((lead, idx) => (
+                  bdPageRows.map((lead, idx) => (
                     <tr key={lead.unique_id} className={`border-b border-border/50 hover:bg-accent/30 ${lead.concern ? 'bg-orange-500/10' : ''}`}>
                       <td className="p-2 text-xs text-muted-foreground font-medium">{(leadsPage - 1) * 50 + idx + 1}</td>
                       <td className="p-2 text-xs text-muted-foreground">{formatDate(lead.created_at)}</td>
@@ -718,10 +784,10 @@ const BDDashboard: React.FC = () => {
             </table>
           </div>
         </CardContent>
-        {displayedLeads.length > 0 && (
+        {bdTotalCount > 0 && (
           <div className="flex justify-between items-center p-4 border-t border-border flex-wrap gap-2 bg-accent/5">
             <span className="text-xs text-muted-foreground">
-              Showing {Math.min(displayedLeads.length, (leadsPage - 1) * 50 + 1)} to {Math.min(displayedLeads.length, leadsPage * 50)} of {displayedLeads.length} leads
+              Showing {Math.min(bdTotalCount, (leadsPage - 1) * 50 + 1)} to {Math.min(bdTotalCount, leadsPage * 50)} of {bdTotalCount} leads
             </span>
             <div className="flex items-center gap-2">
               <Button
@@ -733,12 +799,12 @@ const BDDashboard: React.FC = () => {
                 Previous
               </Button>
               <span className="text-xs font-medium">
-                Page {leadsPage} of {Math.ceil(displayedLeads.length / 50) || 1}
+                Page {leadsPage} of {Math.ceil(bdTotalCount / 50) || 1}
               </span>
               <Button
                 size="sm"
                 variant="outline"
-                disabled={leadsPage * 50 >= displayedLeads.length}
+                disabled={leadsPage * 50 >= bdTotalCount}
                 onClick={() => setLeadsPage(p => p + 1)}
               >
                 Next

@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { fetchAllLeads } from '@/lib/leads';
+import { fetchAllLeads, fetchGlobalLeadsPage, getCachedGlobalLeadsPage } from '@/lib/leads';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { 
@@ -410,6 +410,56 @@ const AdminDashboard: React.FC = () => {
     staleTime: 60000, // 1 minute staleTime
   });
 
+  // ── Instant Global View (50-row fast path while full 9k array hydrates) ──
+  const isUnfilteredAdminGlobal =
+    globalPage === 1 &&
+    !globalSearch.trim() &&
+    !globalDateFrom &&
+    !globalDateTo &&
+    globalSalesMemberFilter === 'all' &&
+    selectedGenerator === 'all';
+
+  React.useEffect(() => {
+    queryClient.prefetchQuery({
+      queryKey: ['admin-global-instant', 1, PAGE_SIZE, '', '', '', 'all', 'all'],
+      queryFn: () =>
+        fetchGlobalLeadsPage({
+          page: 1,
+          pageSize: PAGE_SIZE,
+          cacheScope: 'all',
+        }),
+      staleTime: 60000,
+    });
+  }, [queryClient, PAGE_SIZE]);
+
+  const { data: instantGlobalData } = useQuery({
+    queryKey: [
+      'admin-global-instant',
+      globalPage,
+      PAGE_SIZE,
+      globalSearch,
+      globalDateFrom,
+      globalDateTo,
+      globalSalesMemberFilter,
+      selectedGenerator,
+    ],
+    queryFn: () =>
+      fetchGlobalLeadsPage({
+        page: globalPage,
+        pageSize: PAGE_SIZE,
+        search: globalSearch,
+        dateFrom: globalDateFrom,
+        dateTo: globalDateTo,
+        assignedTo: globalSalesMemberFilter,
+        generatedBy: selectedGenerator,
+        cacheScope: 'all',
+      }),
+    enabled: activeTab === 'global' && !leads,
+    initialData: isUnfilteredAdminGlobal ? getCachedGlobalLeadsPage('all') : undefined,
+    initialDataUpdatedAt: 0,
+    staleTime: 60000,
+  });
+
   const { data: profiles } = useQuery({
     queryKey: ['all-profiles-admin'],
     queryFn: async () => {
@@ -710,6 +760,13 @@ const AdminDashboard: React.FC = () => {
       return true;
     });
   }, [leads, globalDateFrom, globalDateTo, globalSearch, globalSalesMemberFilter, selectedGenerator, activeTab]);
+
+  const isUsingInstantGlobal = activeTab === 'global' && !leads && !!instantGlobalData;
+  const globalTotalCount = isUsingInstantGlobal ? instantGlobalData.totalCount : globalLeads.length;
+  const globalPageRows = useMemo(() => {
+    if (isUsingInstantGlobal) return instantGlobalData.leads;
+    return globalLeads.slice((globalPage - 1) * PAGE_SIZE, globalPage * PAGE_SIZE);
+  }, [isUsingInstantGlobal, instantGlobalData, globalLeads, globalPage, PAGE_SIZE]);
 
   // Derived lists for Global View filter dropdowns
   const globalSalesMembersList = useMemo(() => {
@@ -1847,7 +1904,7 @@ const AdminDashboard: React.FC = () => {
                 <div className="flex flex-row items-center justify-between flex-wrap gap-3">
                   <div className="flex items-center gap-3">
                     <CardTitle className="text-xl font-display">Global Leads</CardTitle>
-                    <Badge className="nb-gradient border-none">{globalLeads.length} Records</Badge>
+                    <Badge className="nb-gradient border-none">{globalTotalCount} Records</Badge>
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
                     <div className="flex items-center gap-1.5 bg-background px-2.5 rounded-md border border-input h-9 shrink-0">
@@ -1916,12 +1973,12 @@ const AdminDashboard: React.FC = () => {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {globalLeads.length === 0 ? (
+                        {globalPageRows.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={13} className="text-center py-10 text-muted-foreground text-sm">No leads found</TableCell>
                           </TableRow>
                         ) : (
-                          globalLeads.slice((globalPage - 1) * PAGE_SIZE, globalPage * PAGE_SIZE).map((lead, idx) => (
+                          globalPageRows.map((lead, idx) => (
                             <TableRow key={lead.unique_id} className="hover:bg-accent/20 border-border/50">
                               <TableCell className="text-xs text-muted-foreground font-medium w-10">{(globalPage - 1) * PAGE_SIZE + idx + 1}</TableCell>
                               <TableCell className="text-xs font-mono text-primary font-bold">{(lead as any).display_id || '—'}</TableCell>
@@ -1971,10 +2028,10 @@ const AdminDashboard: React.FC = () => {
                   <ViewSkeleton />
                 )}
               </CardContent>
-              {renderDeferred && globalLeads.length > 0 && (
+              {renderDeferred && globalTotalCount > 0 && (
                 <div className="flex justify-between items-center p-4 border-t border-border flex-wrap gap-2 bg-accent/5">
                   <span className="text-xs text-muted-foreground">
-                    Showing {Math.min(globalLeads.length, (globalPage - 1) * PAGE_SIZE + 1)} to {Math.min(globalLeads.length, globalPage * PAGE_SIZE)} of {globalLeads.length} leads
+                    Showing {Math.min(globalTotalCount, (globalPage - 1) * PAGE_SIZE + 1)} to {Math.min(globalTotalCount, globalPage * PAGE_SIZE)} of {globalTotalCount} leads
                   </span>
                   <div className="flex items-center gap-2">
                     <Button
@@ -1986,12 +2043,12 @@ const AdminDashboard: React.FC = () => {
                       Previous
                     </Button>
                     <span className="text-xs font-medium">
-                      Page {globalPage} of {Math.ceil(globalLeads.length / PAGE_SIZE) || 1}
+                      Page {globalPage} of {Math.ceil(globalTotalCount / PAGE_SIZE) || 1}
                     </span>
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={globalPage * PAGE_SIZE >= globalLeads.length}
+                      disabled={globalPage * PAGE_SIZE >= globalTotalCount}
                       onClick={() => setGlobalPage(p => p + 1)}
                     >
                       Next
