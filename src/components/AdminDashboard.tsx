@@ -399,7 +399,7 @@ const AdminDashboard: React.FC = () => {
     queryFn: async () => {
       const { data, error } = await (supabase.rpc as any)('get_admin_dashboard_stats');
       if (error) throw error;
-      return data as { totalLeads: number; pipeline: number; closures: number; revenue: number };
+      return data as { totalLeads: number; pipeline: number; closures: number; revenue: number; xmasEnrollment?: number; xmasConverted?: number };
     },
     staleTime: 60000, // 1 minute staleTime
   });
@@ -792,18 +792,23 @@ const AdminDashboard: React.FC = () => {
   }, [allUsers]);
 
   // Revenue
-  // Total combined Xmas KPIs for Admin across all Sales TLs and Members
+  // Total combined Xmas KPIs for Admin across all Sales TLs and Members.
+  // Prefer server-side totals from the stats RPC (always complete); the
+  // client-side lead list is only a fallback while hydration may be partial.
   const xmasStats = useMemo(() => {
-    const list = filteredData.leads || [];
-    const enrollment = list.filter(l => l.lead_status === 'Xmas').length;
-    const convertToClosed = list.filter(l => {
+    const list = (filteredData.leads || []) as any[];
+    const clientEnrollment = list.filter(l => l.lead_status === 'Xmas').length;
+    const clientConverted = list.filter(l => {
       if (l.lead_status !== 'Xmas' || !l.marketing_start || !l.marketing_started_at) return false;
       const diffDays = (Date.now() - new Date(l.marketing_started_at).getTime()) / (1000 * 60 * 60 * 24);
       return diffDays >= 8;
     }).length;
 
-    return { enrollment, convertToClosed };
-  }, [filteredData.leads]);
+    return {
+      enrollment: dashboardStats?.xmasEnrollment ?? clientEnrollment,
+      convertToClosed: dashboardStats?.xmasConverted ?? clientConverted,
+    };
+  }, [filteredData.leads, dashboardStats]);
 
   const revenueStats = useMemo(() => {
     const isFilterActive = (monthFilter && monthFilter !== 'all') || dateFrom || dateTo;
