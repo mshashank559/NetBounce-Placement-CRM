@@ -57,6 +57,29 @@ const statusColors: Record<string, string> = {
 const COLORS = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899'];
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
+// Supabase REST returns at most 1000 rows per request; page through until exhausted
+const fetchAllPaged = async (
+  buildQuery: (range: { from: number; to: number }) => any,
+  pageSize = 1000
+): Promise<any[]> => {
+  const all: any[] = [];
+  let from = 0;
+  for (;;) {
+    const { data, error } = await buildQuery({ from, to: from + pageSize - 1 });
+    if (error) throw error;
+    const rows = data || [];
+    all.push(...rows);
+    if (rows.length < pageSize) return all;
+    from += pageSize;
+  }
+};
+
+const chunkArray = <T,>(arr: T[], size: number): T[][] => {
+  const chunks: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) chunks.push(arr.slice(i, i + size));
+  return chunks;
+};
+
 const statusBadgeClass = (s: string) => {
   if (s === 'Closed') return 'bg-green-500/10 text-green-600';
   if (s?.startsWith('DNR')) return 'bg-orange-500/10 text-orange-600';
@@ -525,7 +548,7 @@ const SalesMemberDashboard: React.FC = () => {
 
       let query = supabase
         .from('leads')
-        .select('created_at, updated_at, assigned_to, team_lead_id, lead_status, lead_source, lead_category, name, email, phone, display_id, unique_id, next_followup_date');
+        .select('created_at, updated_at, assigned_to, team_lead_id, lead_status, lead_source, lead_category, name, email, phone, display_id, unique_id, next_followup_date, marketing_start, marketing_started_at');
 
       if (viewMode === 'personal') {
         query = query.eq('assigned_to', user!.id);
@@ -575,19 +598,21 @@ const SalesMemberDashboard: React.FC = () => {
         query = query.eq('lead_generated_by', selectedGenerator);
       }
 
-      const { data, error } = await query;
-      if (error) throw error;
-      return data || [];
+      return fetchAllPaged((range) => query.range(range.from, range.to));
     },
     enabled: !!user && viewMode !== 'global',
+    refetchInterval: 60 * 1000,
   });
 
   // ── My call logs ──
   const { data: callLogs = [] } = useQuery({
     queryKey: ['sm-calls', user?.id],
     queryFn: async () => {
-      const { data } = await supabase.from('call_logs').select('*').eq('user_id', user!.id);
-      return data || [];
+      return fetchAllPaged((range) =>
+        supabase.from('call_logs').select('*').eq('user_id', user!.id)
+          .order('created_at', { ascending: false })
+          .range(range.from, range.to)
+      );
     },
     enabled: !!user,
   });
@@ -596,12 +621,23 @@ const SalesMemberDashboard: React.FC = () => {
   const { data: closureData = [] } = useQuery({
     queryKey: ['sm-closures', user?.id],
     queryFn: async () => {
-      const { data: myLeads } = await supabase.from('leads').select('unique_id').or(`assigned_to.eq.${user!.id},lead_generated_by.eq.${user!.id}`);
-      const leadIds = myLeads?.map(l => l.unique_id) || [];
+      const myLeads = await fetchAllPaged((range) =>
+        supabase.from('leads').select('unique_id')
+          .or(`assigned_to.eq.${user!.id},lead_generated_by.eq.${user!.id}`)
+          .order('unique_id')
+          .range(range.from, range.to)
+      );
+      const leadIds = myLeads.map(l => l.unique_id) || [];
       if (leadIds.length === 0) return [];
-      const { data, error } = await supabase.from('lead_closures').select('*').in('lead_id', leadIds);
-      if (error) throw error;
-      return data || [];
+      const chunkResults = await Promise.all(
+        chunkArray(leadIds, 200).map(ids =>
+          supabase.from('lead_closures').select('*').in('lead_id', ids)
+        )
+      );
+      return chunkResults.flatMap(res => {
+        if (res.error) throw res.error;
+        return res.data || [];
+      });
     },
     enabled: !!user,
   });
@@ -647,8 +683,11 @@ const SalesMemberDashboard: React.FC = () => {
   const { data: followups = [] } = useQuery({
     queryKey: ['sm-followups', user?.id],
     queryFn: async () => {
-      const { data } = await supabase.from('followups').select('*').eq('user_id', user!.id).order('created_at', { ascending: false });
-      return data || [];
+      return fetchAllPaged((range) =>
+        supabase.from('followups').select('*').eq('user_id', user!.id)
+          .order('created_at', { ascending: false })
+          .range(range.from, range.to)
+      );
     },
     enabled: !!user,
   });
@@ -763,7 +802,7 @@ const SalesMemberDashboard: React.FC = () => {
         }
       });
 
-      const currentMonthIndex = new Date().getMonth();
+      const currentMonthIndex = getISTYearAndMonth(new Date()).month - 1;
       const callTrend: { date: string; calls: number }[] = [];
       for (let i = 0; i <= Math.max(currentMonthIndex, 7); i++) {
         if (i < 12) {
