@@ -67,7 +67,7 @@ const CallActivityDialog: React.FC<CallActivityDialogProps> = ({ lead, open, onC
   const [docComment, setDocComment] = useState('');
 
   // Closure Form State
-  const [plan, setPlan] = useState<'Starter' | 'Premium' | 'Elite' | 'Pro' | 'Custom' | ''>('');
+  const [plan, setPlan] = useState<'Starter' | 'Premium' | 'Elite' | 'Pro' | 'Custom' | 'Xmas' | 'Supreme' | ''>('');
   const [interviewPlan, setInterviewPlan] = useState(false);
   const [interviewsGuaranteed, setInterviewsGuaranteed] = useState('');
   const [upfrontAmount, setUpfrontAmount] = useState('');
@@ -694,6 +694,7 @@ const CallActivityDialog: React.FC<CallActivityDialogProps> = ({ lead, open, onC
                     <SelectItem value="Elite">Elite</SelectItem>
                     <SelectItem value="Pro">Pro</SelectItem>
                     <SelectItem value="Custom">Custom</SelectItem>
+                    <SelectItem value="Supreme">Supreme</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

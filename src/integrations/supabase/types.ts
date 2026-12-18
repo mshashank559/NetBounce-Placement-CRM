@@ -627,7 +627,7 @@ export type Database = {
         | "Other"
         | "Stripe"
       performa_type: "Pre-Performa" | "Post-Performa"
-      plan_type: "Starter" | "Premium" | "Elite" | "Pro" | "Custom" | "Xmas"
+      plan_type: "Starter" | "Premium" | "Elite" | "Pro" | "Custom" | "Xmas" | "Supreme"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -787,7 +787,7 @@ export const Constants = {
       lead_type: ["New", "Reference"],
       payment_mode: ["Cash", "Card", "UPI", "Bank Transfer", "Other", "Stripe"],
       performa_type: ["Pre-Performa", "Post-Performa"],
-      plan_type: ["Starter", "Premium", "Elite", "Pro", "Custom", "Xmas"],
+      plan_type: ["Starter", "Premium", "Elite", "Pro", "Custom", "Xmas", "Supreme"],
     },
   },
 } as const
