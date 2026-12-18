@@ -36,10 +36,9 @@ const statusColors: Record<string, string> = {
   'Non Interested': 'bg-destructive/10 text-destructive',
   'Stagnant': 'bg-red-500/10 text-red-600 border border-red-500/20 font-semibold',
   'Xmas': 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 font-semibold',
-  'Supreme': 'bg-purple-500/10 text-purple-600 border border-purple-500/20 font-semibold',
 };
 
-const allStatuses = ['New', 'DNR1', 'DNR2', 'DNR3', 'Connected', 'Qualified', 'Hot Prospect', 'Closed', 'Non Interested', 'Stagnant', 'Xmas', 'Supreme'];
+const allStatuses = ['New', 'DNR1', 'DNR2', 'DNR3', 'Connected', 'Qualified', 'Hot Prospect', 'Closed', 'Non Interested', 'Stagnant', 'Xmas'];
 
 // ── Ordered status flow (Sales role only) ───────────────────────────────────
 const STATUS_FLOW: Record<string, string[]> = {

@@ -21,7 +21,7 @@ interface CallActivityDialogProps {
   initialStatus?: string;
 }
 
-const ALL_STATUSES = ['DNR1','DNR2','DNR3','Connected','Qualified','Hot Prospect','Closed','Non Interested','Xmas','Supreme'];
+const ALL_STATUSES = ['DNR1','DNR2','DNR3','Connected','Qualified','Hot Prospect','Closed','Non Interested','Xmas'];
 
 const STATUS_FLOW: Record<string, string[]> = {
   'New':          ALL_STATUSES,
@@ -43,7 +43,7 @@ const CallActivityDialog: React.FC<CallActivityDialogProps> = ({ lead, open, onC
 
   const currentStatus = lead.lead_status || 'New';
   const nextStatuses = role === 'ADMIN'
-    ? ['New', 'DNR1', 'DNR2', 'DNR3', 'Connected', 'Qualified', 'Hot Prospect', 'Closed', 'Non Interested', 'Xmas', 'Supreme']
+    ? ['New', 'DNR1', 'DNR2', 'DNR3', 'Connected', 'Qualified', 'Hot Prospect', 'Closed', 'Non Interested', 'Xmas']
     : (STATUS_FLOW[currentStatus] || []);
 
   const [notes, setNotes] = useState('');

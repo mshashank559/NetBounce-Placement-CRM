@@ -958,7 +958,7 @@ const SalesTLDashboard: React.FC = () => {
             <SelectTrigger className="w-36"><SelectValue placeholder="Status" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Status</SelectItem>
-              {['New','Cold','DNR1','DNR2','DNR3','Connected','Qualified','Hot Prospect','Closed','Non Interested','Supreme'].map(s =>
+              {['New','Cold','DNR1','DNR2','DNR3','Connected','Qualified','Hot Prospect','Closed','Non Interested'].map(s =>
                 <SelectItem key={s} value={s}>{s}</SelectItem>
               )}
             </SelectContent>
