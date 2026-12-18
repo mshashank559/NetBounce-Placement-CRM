@@ -36,9 +36,10 @@ const statusColors: Record<string, string> = {
   'Non Interested': 'bg-destructive/10 text-destructive',
   'Stagnant': 'bg-red-500/10 text-red-600 border border-red-500/20 font-semibold',
   'Xmas': 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 font-semibold',
+  'Supreme': 'bg-purple-500/10 text-purple-600 border border-purple-500/20 font-semibold',
 };
 
-const allStatuses = ['New', 'DNR1', 'DNR2', 'DNR3', 'Connected', 'Qualified', 'Hot Prospect', 'Closed', 'Non Interested', 'Stagnant', 'Xmas'];
+const allStatuses = ['New', 'DNR1', 'DNR2', 'DNR3', 'Connected', 'Qualified', 'Hot Prospect', 'Closed', 'Non Interested', 'Stagnant', 'Xmas', 'Supreme'];
 
 // ── Ordered status flow (Sales role only) ───────────────────────────────────
 const STATUS_FLOW: Record<string, string[]> = {
@@ -153,6 +154,8 @@ const LeadsPage: React.FC = () => {
   const [monthFilter, setMonthFilter] = useState('all'); // 'all' | '1'..'12'
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [followupFrom, setFollowupFrom] = useState('');
+  const [followupTo, setFollowupTo] = useState('');
   const [memberFilter, setMemberFilter] = useState('all');
   const [bdMemberFilter, setBdMemberFilter] = useState('all');
 
@@ -187,11 +190,11 @@ const LeadsPage: React.FC = () => {
   // Reset page to 1 whenever any filter changes
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter, monthFilter, dateFrom, dateTo, memberFilter, bdMemberFilter]);
+  }, [search, statusFilter, monthFilter, dateFrom, dateTo, followupFrom, followupTo, memberFilter, bdMemberFilter]);
 
   // ── Fetch leads (role-scoped, server-side filtered, paginated) ─
   const { data: leadsData, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['leads', user?.id, role, page, search, statusFilter, monthFilter, dateFrom, dateTo, memberFilter, bdMemberFilter],
+    queryKey: ['leads', user?.id, role, page, search, statusFilter, monthFilter, dateFrom, dateTo, followupFrom, followupTo, memberFilter, bdMemberFilter],
     queryFn: async () => {
       // Auto-trigger stagnant leads scan in background (non-blocking, safe)
       (async () => {
@@ -306,6 +309,14 @@ const LeadsPage: React.FC = () => {
       }
       if (dateTo) {
         query = query.lte('created_at', `${dateTo}T23:59:59+05:30`);
+      }
+
+      // 4b. Follow-up date range filter (next_followup_date)
+      if (followupFrom) {
+        query = query.gte('next_followup_date', followupFrom);
+      }
+      if (followupTo) {
+        query = query.lte('next_followup_date', followupTo);
       }
 
       // 5. Team member filter
@@ -1155,6 +1166,26 @@ const LeadsPage: React.FC = () => {
               onChange={e => setDateTo(e.target.value)}
               className="w-[130px] h-8 text-xs border-0 bg-transparent pl-1.5 pr-3 focus-visible:ring-0 focus-visible:ring-offset-0 focus:bg-accent/40 rounded-sm"
               title="To date"
+            />
+          </div>
+
+          {/* Follow-up date range */}
+          <div className="flex items-center gap-1.5 bg-background px-2.5 rounded-md border border-input h-10 shrink-0">
+            <span className="text-xs text-muted-foreground font-medium pr-1 select-none">Follow-up:</span>
+            <Input
+              type="date"
+              value={followupFrom}
+              onChange={e => setFollowupFrom(e.target.value)}
+              className="w-[130px] h-8 text-xs border-0 bg-transparent pl-1.5 pr-3 focus-visible:ring-0 focus-visible:ring-offset-0 focus:bg-accent/40 rounded-sm"
+              title="Follow-up from date"
+            />
+            <span className="text-muted-foreground text-xs px-0.5 select-none">—</span>
+            <Input
+              type="date"
+              value={followupTo}
+              onChange={e => setFollowupTo(e.target.value)}
+              className="w-[130px] h-8 text-xs border-0 bg-transparent pl-1.5 pr-3 focus-visible:ring-0 focus-visible:ring-offset-0 focus:bg-accent/40 rounded-sm"
+              title="Follow-up to date"
             />
           </div>
 

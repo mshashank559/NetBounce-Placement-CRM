@@ -420,6 +420,7 @@ const AddLeadPage: React.FC = () => {
                       <SelectItem value="Hot Prospect">Hot Prospect</SelectItem>
                       <SelectItem value="Closed">Closed</SelectItem>
                       <SelectItem value="Non Interested">Not Interested</SelectItem>
+                      <SelectItem value="Supreme">Supreme</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>

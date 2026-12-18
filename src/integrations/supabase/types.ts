@@ -617,6 +617,7 @@ export type Database = {
         | "Non Interested"
         | "Stagnant"
           | "Xmas"
+          | "Supreme"
       lead_type: "New" | "Reference"
       payment_mode:
         | "Cash"

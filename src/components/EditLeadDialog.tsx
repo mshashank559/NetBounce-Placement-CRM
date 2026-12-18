@@ -438,6 +438,7 @@ const EditLeadDialog: React.FC<EditLeadDialogProps> = ({
                   <SelectItem value="Non Interested">Non Interested</SelectItem>
                   <SelectItem value="Stagnant">Stagnant</SelectItem>
                   <SelectItem value="Xmas">Xmas</SelectItem>
+                  <SelectItem value="Supreme">Supreme</SelectItem>
                 </SelectContent>
               </Select>
             </div>

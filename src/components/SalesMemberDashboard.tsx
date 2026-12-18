@@ -24,7 +24,7 @@ import { ESSENTIAL_LEAD_COLUMNS, getCachedGlobalLeadsPage, saveGlobalLeadsSnapsh
 import { useDeferredRender } from '@/hooks/useDeferredRender';
 import { DebouncedSearchInput } from '@/components/ui/DebouncedSearchInput';
 
-const ALL_STATUSES = ['New', 'DNR1', 'DNR2', 'DNR3', 'Connected', 'Qualified', 'Hot Prospect', 'Closed', 'Non Interested'];
+const ALL_STATUSES = ['New', 'DNR1', 'DNR2', 'DNR3', 'Connected', 'Qualified', 'Hot Prospect', 'Closed', 'Non Interested', 'Supreme'];
 
 const formatDate = (dateString?: string) => formatToISTDateString(dateString);
 
@@ -52,6 +52,7 @@ const statusColors: Record<string, string> = {
   'Non Interested': 'bg-destructive/10 text-destructive',
   'Stagnant': 'bg-red-500/10 text-red-600 border border-red-500/20 font-semibold',
   'Xmas': 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 font-semibold',
+  'Supreme': 'bg-purple-500/10 text-purple-600 border border-purple-500/20 font-semibold',
 };
 
 const COLORS = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899'];
@@ -87,6 +88,7 @@ const statusBadgeClass = (s: string) => {
   if (s === 'Hot Prospect') return 'bg-amber-500/10 text-amber-600';
   if (s === 'Connected') return 'bg-blue-500/10 text-blue-600';
   if (s === 'Stagnant') return 'bg-red-500/10 text-red-600 border border-red-500/20 font-semibold';
+  if (s === 'Supreme') return 'bg-purple-500/10 text-purple-600 border border-purple-500/20 font-semibold';
   return 'bg-secondary text-secondary-foreground';
 };
 
